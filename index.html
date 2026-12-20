@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<title>Pellet Tracker</title>
+<style>
+body{font-family:Arial,sans-serif;background:#0f172a;color:#f1f5f9;padding:20px;margin:0}
+.box{max-width:920px;margin:0 auto}
+h1{text-align:center;color:#f59e0b;margin-bottom:15px}
+h3{color:#f8fafc}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:15px;margin-bottom:20px}
+.card{background:#1e293b;padding:18px;border-radius:8px;box-shadow:0 4px 6px rgba(0,0,0,0.3);margin-bottom:20px;border:1px solid #334155}
+.grid .card,.stats .card{margin-bottom:0}
+.stat{border-left:4px solid #f59e0b}
+.stat.low{border-left-color:#ef4444;background:#450a0a}
+.val{font-size:22px;font-weight:bold;margin:5px 0;color:#ffffff}
+.sub{font-size:13px;color:#94a3b8}
+label{display:block;font-size:13px;font-weight:bold;margin:10px 0 4px;color:#cbd5e1}
+input{width:100%;padding:8px;border:1px solid #475569;border-radius:4px;box-sizing:border-box;background:#0f172a;color:#f8fafc;color-scheme:dark}
+input:focus{outline:none;border-color:#f59e0b}
+button{width:100%;padding:10px;border:0;border-radius:4px;color:#fff;font-weight:bold;cursor:pointer;margin-top:12px;background:#d97706}
+button:hover{background:#b45309}
+.blue{background:#2563eb}
+.blue:hover{background:#1d4ed8}
+.small{width:auto;padding:6px 10px;font-size:12px;background:#334155;margin:0 0 0 5px;border:1px solid #475569}
+.small:hover{background:#475569}
+.del{width:auto;padding:3px 8px;font-size:12px;background:#dc2626;margin:0}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid #334155;font-size:14px}
+th{color:#94a3b8}
+.flex{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+canvas{width:100%;height:250px;display:block;margin-top:10px}
+.leg{font-size:12px;color:#94a3b8;display:flex;gap:15px}
+.alert{background:#450a0a;color:#fca5a5;padding:12px 15px;border-radius:8px;margin-bottom:15px;font-weight:bold;display:none;border:1px solid #ef4444}
+.settings{display:flex;gap:15px;align-items:center;background:#1e293b;padding:12px 18px;border-radius:8px;margin-bottom:20px;box-shadow:0 4px 6px rgba(0,0,0,0.3);border:1px solid #334155;flex-wrap:wrap}
+.settings input{width:auto;padding:5px 8px}
+.settings label{margin:0;display:inline}
+</style>
+
+</head>
+<body>
+<div class="box">
+<h1>Pellet Tracker</h1>
+<div id="low-alert" class="alert">Let op: Je pelletvoorraad is laag! Tijd om nieuwe zakken te bestellen.</div>
+<div class="settings">
+<div><label>Locatie weer:</label> <input type="text" id="loc" value="Tongeren" style="width:140px" onchange="saveCfg()"></div>
+<div><label>Waarschuwing onder (zakken):</label> <input type="number" id="min-z" value="5" min="1" style="width:70px" onchange="saveCfg()"></div>
+<button type="button" class="small" onclick="syncTemps(true)">Weer nu bijwerken</button>
+<span id="w-status" class="sub"></span>
+</div>
+<div class="stats">
+<div class="card stat" id="card-stock"><div class="sub">VOORRAAD</div><div class="val" id="v-zak">0 zakken</div><div class="sub" id="v-kg">0 kg</div></div>
+<div class="card stat"><div class="sub">SCHATTING RESTDUUR</div><div class="val" id="v-duur">- dagen</div><div class="sub" id="v-gem">Gem: 0 zak/dag</div></div>
+<div class="card stat"><div class="sub">GEM. PRIJS / ZAK</div><div class="val" id="v-pri">€ 0,00</div><div class="sub" id="v-waa">Waarde: € 0,00</div></div>
+<div class="card stat"><div class="sub">VERBRUIKT</div><div class="val" id="v-ver">0 zakken</div><div class="sub" id="v-kos">Kosten: € 0,00</div></div>
+</div>
+<div class="grid">
+<div class="card">
+<h3>Voorraad Toevoegen</h3>
+<label>Datum</label><input type="date" id="d1">
+<label>Aantal zakken (15kg)</label><input type="number" id="z1" min="1" placeholder="Bijv. 65">
+<label>Prijs per zak (€)</label><input type="number" id="p1" step="0.01" min="0" placeholder="Bijv. 6,25">
+<button type="button" onclick="add(1)">Voorraad Opslaan</button>
+</div>
+<div class="card">
+<h3>Verbruik Registreren</h3>
+<label>Datum</label><input type="date" id="d2">
+<label>Aantal zakken verbruikt</label><input type="number" id="z2" step="0.5" min="0.5" placeholder="Bijv. 1">
+<label>Buitentemperatuur (°C) - leeg = automatisch</label><input type="number" id="t2" step="0.5" placeholder="Wordt automatisch opgehaald">
+<label>Notitie (optioneel)</label><input type="text" id="n2" placeholder="Bijv. Koude dag">
+<button type="button" class="blue" onclick="add(2)">Verbruik Aftrekken</button>
+</div>
+</div>
+<div class="card">
+<div class="flex">
+<h3 style="margin:0">Verbruik & Temperatuur per dag</h3>
+<div class="leg"><span style="color:#2563eb">● Zakken</span><span style="color:#dc2626">--- Temp (°C)</span></div>
+</div>
+<canvas id="grafiek" width="850" height="250"></canvas>
+</div>
+<div class="card">
+<h3 style="margin:0 0 10px 0">Dagoverzicht Verbruik</h3>
+<table>
+<thead><tr><th>Datum</th><th>Verbruikt</th><th>Totaal (kg)</th><th>Kosten</th><th>Gem. Temp</th></tr></thead>
+<tbody id="maand-tb"></tbody>
+</table>
+</div>
+<div class="card">
+<div class="flex">
+<h3 style="margin:0">Geschiedenis</h3>
+<div>
+<button type="button" class="small" onclick="csv()">Excel</button>
+<button type="button" class="small" onclick="bak()">Backup Opslaan</button>
+<button type="button" class="small" onclick="document.getElementById('fi').click()">Backup Laden</button>
+<input type="file" id="fi" style="display:none" accept=".json" onchange="imp(event)">
+</div>
+</div>
+<table><thead><tr><th>Datum</th><th>Type</th><th>Aantal</th><th>Details</th><th>Wis</th></tr></thead><tbody id="tb"></tbody></table>
+</div>
+</div>
+<script>
+let db = [];
+let cfg = { loc: 'Tongeren', minZ: 5, lat: 50.78, lon: 5.46 };
+const nu = new Date().toISOString().split('T')[0];
+document.getElementById('d1').value = nu;
+document.getElementById('d2').value = nu;
+
+try {
+  db = JSON.parse(localStorage.getItem('pellets')) || [];
+  const c = JSON.parse(localStorage.getItem('pellet_cfg'));
+  if(c) cfg = Object.assign(cfg, c);
+} catch(e) {}
+
+document.getElementById('loc').value = cfg.loc;
+document.getElementById('min-z').value = cfg.minZ;
+
+async function saveCfg() {
+  const nieuwLoc = document.getElementById('loc').value.trim() || 'Tongeren';
+  cfg.minZ = parseFloat(document.getElementById('min-z').value) || 5;
+  if(nieuwLoc !== cfg.loc) {
+    cfg.loc = nieuwLoc;
+    try {
+      const u = atob('aHR0cHM6Ly9nZW9jb2RpbmctYXBpLm9wZW4tbWV0ZW8uY29tL3YxL3NlYXJjaD9uYW1lPQ==') + encodeURIComponent(cfg.loc) + '&count=1&language=nl';
+      const r = await fetch(u);
+      const g = await r.json();
+      if(g.results && g.results[0]) { cfg.lat = g.results[0].latitude; cfg.lon = g.results[0].longitude; }
+    } catch(e) {}
+  }
+  try { localStorage.setItem('pellet_cfg', JSON.stringify(cfg)); } catch(e) {}
+  draw();
+}
+
+async function syncTemps(force) {
+  const st = document.getElementById('w-status');
+  const datums = [...new Set(db.filter(x => x.t === 'uit' && (force || x.temp === null || x.temp === undefined)).map(x => x.d))];
+  if(datums.length === 0) { st.innerText = 'Geen verbruik zonder temp'; return; }
+  st.innerText = 'Ophalen...';
+  try {
+    const base = atob('aHR0cHM6Ly9hcGkub3Blbi1tZXRlby5jb20vdjEvZm9yZWNhc3Q/bGF0aXR1ZGU9');
+    const url = base + cfg.lat + '&longitude=' + cfg.lon + '&daily=temperature_2m_mean&past_days=92&timezone=Europe%2FBrussels';
+    const res = await fetch(url);
+    const json = await res.json();
+    const map = {};
+    if(json.daily && json.daily.time) {
+      json.daily.time.forEach((d, idx) => {
+        if(json.daily.temperature_2m_mean[idx] !== null) map[d] = Math.round(json.daily.temperature_2m_mean[idx] * 10) / 10;
+      });
+    }
+    let aantal = 0;
+    db.forEach(x => {
+      if(x.t === 'uit' && (force || x.temp === null || x.temp === undefined) && map[x.d] !== undefined) {
+        x.temp = map[x.d];
+        aantal++;
+      }
+    });
+    try { localStorage.setItem('pellets', JSON.stringify(db)); } catch(e) {}
+    draw();
+    st.innerText = aantal > 0 ? (aantal + ' dag(en) bijgewerkt (' + cfg.loc + ')') : 'Geen weerdata voor deze datum';
+  } catch(e) {
+    st.innerText = 'Fout: ' + e.message;
+  }
+}
+
+function save(haalWeer) {
+  db.sort((a,b) => b.d.localeCompare(a.d));
+  try { localStorage.setItem('pellets', JSON.stringify(db)); } catch(e) {}
+  draw();
+  if(haalWeer) syncTemps(false);
+}
+
+function add(t) {
+  if(t === 1) {
+    const d = document.getElementById('d1').value;
+    const z = parseFloat(document.getElementById('z1').value.replace(',', '.'));
+    const pz = parseFloat(document.getElementById('p1').value.replace(',', '.'));
+    if(!d || isNaN(z) || z <= 0 || isNaN(pz)) return alert('Vul datum, aantal zakken en prijs per zak in');
+    db.push({t:'in', d:d, z:z, p:z*pz, n:'', temp:null});
+    document.getElementById('z1').value = '';
+    document.getElementById('p1').value = '';
+    save(false);
+  } else {
+    const d = document.getElementById('d2').value;
+    const z = parseFloat(document.getElementById('z2').value.replace(',', '.'));
+    const tp = document.getElementById('t2').value.replace(',', '.');
+    const temp = tp === '' ? null : parseFloat(tp);
+    const n = document.getElementById('n2').value;
+    if(!d || isNaN(z) || z <= 0) return alert('Vul datum en zakken in');
+    db.push({t:'uit', d:d, z:z, p:0, n:n, temp:temp});
+    document.getElementById('z2').value = '';
+    document.getElementById('t2').value = '';
+    document.getElementById('n2').value = '';
+    save(temp === null);
+  }
+}
+
+function del(i) { if(confirm('Verwijderen?')) { db.splice(i,1); save(false); } }
+
+function drawChart() {
+  const c = document.getElementById('grafiek');
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  const perDag = {};
+  db.forEach(x => {
+    if(x.t === 'uit') {
+      if(!perDag[x.d]) perDag[x.d] = {z:0, temps:[]};
+      perDag[x.d].z += x.z;
+      if(x.temp !== null && x.temp !== undefined && !isNaN(x.temp)) perDag[x.d].temps.push(x.temp);
+    }
+  });
+  const dagen = Object.keys(perDag).sort();
+  if(dagen.length === 0) {
+    ctx.fillStyle = '#6b7280'; ctx.font = '14px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('Voer verbruik in om de curve te zien', c.width / 2, c.height / 2);
+    return;
+  }
+  const maxZ = Math.max(...dagen.map(d => perDag[d].z), 1);
+  const alleTemps = dagen.flatMap(d => perDag[d].temps);
+  const minT = alleTemps.length ? Math.min(...alleTemps, 0) - 2 : -5;
+  const maxT = alleTemps.length ? Math.max(...alleTemps, 15) + 2 : 20;
+  const padL = 40, padR = 40, padT = 30, padB = 35;
+  const w = c.width - padL - padR, h = c.height - padT - padB;
+  ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(padL, padT + h); ctx.lineTo(padL + w, padT + h); ctx.stroke();
+
+  const pts = dagen.map((d, i) => {
+    const x = dagen.length === 1 ? padL + w / 2 : padL + (i / (dagen.length - 1)) * w;
+    const yZ = padT + h - (perDag[d].z / maxZ) * h;
+    const avgT = perDag[d].temps.length ? perDag[d].temps.reduce((a,b)=>a+b,0)/perDag[d].temps.length : null;
+    const yT = avgT !== null ? padT + h - ((avgT - minT) / (maxT - minT)) * h : null;
+    return {x, yZ, yT, d, z: perDag[d].z, temp: avgT};
+  });
+
+  const tPts = pts.filter(p => p.yT !== null);
+  if(tPts.length > 1) {
+    ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+    ctx.beginPath(); ctx.moveTo(tPts[0].x, tPts[0].yT);
+    for(let i = 1; i < tPts.length; i++) ctx.lineTo(tPts[i].x, tPts[i].yT);
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  if(pts.length > 1) {
+    ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].yZ);
+    for(let i = 1; i < pts.length; i++) {
+      const xc = (pts[i-1].x + pts[i].x) / 2, yc = (pts[i-1].yZ + pts[i].yZ) / 2;
+      ctx.quadraticCurveTo(pts[i-1].x, pts[i-1].yZ, xc, yc);
+    }
+    ctx.lineTo(pts[pts.length-1].x, pts[pts.length-1].yZ); ctx.stroke();
+  }
+  pts.forEach(p => {
+    if(p.yT !== null) {
+      ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.arc(p.x, p.yT, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '11px Arial'; ctx.textAlign = 'center'; ctx.fillText(Math.round(p.temp * 10)/10 + '°', p.x, p.yT + 14);
+    }
+    ctx.fillStyle = '#d97706'; ctx.beginPath(); ctx.arc(p.x, p.yZ, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1f2937'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center'; ctx.fillText(p.z + 'z', p.x, p.yZ - 10);
+    ctx.fillStyle = '#6b7280'; ctx.font = '11px Arial'; ctx.fillText(p.d.slice(5).split('-').reverse().join('/'), p.x, padT + h + 18);
+  });
+}
+
+function draw() {
+  let k=0, u=0, v=0;
+  const stookDagen = new Set();
+  db.forEach(x => {
+    if(x.t==='in'){k+=x.z; u+=x.p;}
+    else {v+=x.z; stookDagen.add(x.d);}
+  });
+  const vr = k - v, gp = k > 0 ? u/k : 0;
+  document.getElementById('v-zak').innerText = vr + ' zakken';
+  document.getElementById('v-kg').innerText = (vr*15) + ' kg';
+  document.getElementById('v-pri').innerText = '€ ' + gp.toFixed(2).replace('.',',');
+  document.getElementById('v-waa').innerText = 'Waarde: € ' + Math.max(0,vr*gp).toFixed(2).replace('.',',');
+  document.getElementById('v-ver').innerText = v + ' zakken';
+  document.getElementById('v-kos').innerText = 'Kosten: € ' + (v*gp).toFixed(2).replace('.',',');
+
+  const isLow = vr <= cfg.minZ;
+  document.getElementById('low-alert').style.display = isLow ? 'block' : 'none';
+  document.getElementById('card-stock').className = isLow ? 'card stat low' : 'card stat';
+
+  if(stookDagen.size > 0 && v > 0) {
+    const gemPerDag = v / stookDagen.size;
+    const dagenOver = Math.max(0, Math.floor(vr / gemPerDag));
+    const eindDatum = new Date();
+    eindDatum.setDate(eindDatum.getDate() + dagenOver);
+    const datumStr = eindDatum.toLocaleDateString('nl-BE', {day:'numeric', month:'short'});
+    document.getElementById('v-duur').innerText = dagenOver + ' dagen';
+    document.getElementById('v-gem').innerText = 'Tot ~' + datumStr + ' (' + gemPerDag.toFixed(1).replace('.',',') + ' z/dag)';
+  } else {
+    document.getElementById('v-duur').innerText = '- dagen';
+    document.getElementById('v-gem').innerText = 'Gem: 0 zak/dag';
+  }
+
+  const tb = document.getElementById('tb');
+  tb.innerHTML = db.length ? '' : '<tr><td colspan="5">Nog geen gegevens</td></tr>';
+  db.forEach((x,i) => {
+    const tr = document.createElement('tr');
+    const tStr = (x.temp !== null && x.temp !== undefined) ? 'Temp: ' + x.temp + '°C' : '';
+    const det = x.t==='in' ? '€ '+(x.p/x.z).toFixed(2)+'/zak (Totaal: € '+x.p.toFixed(2)+')' : ([tStr, x.n].filter(Boolean).join(' - ') || '-');
+    tr.innerHTML = '<td>'+x.d+'</td><td style="color:'+(x.t==='in'?'green':'red')+'"><b>'+(x.t==='in'?'+ Voorraad':'- Verbruik')+'</b></td><td>'+x.z+'</td><td>'+det+'</td><td><button type="button" class="del" onclick="del('+i+')">X</button></td>';
+    tb.appendChild(tr);
+  });
+  drawChart();
+}
+draw = function() {
+  let k=0, u=0, v=0;
+  const stookDagen = new Set();
+  const perDag = {};
+
+  db.forEach(x => {
+    if(x.t==='in'){ k+=x.z; u+=x.p; }
+    else {
+      v+=x.z;
+      stookDagen.add(x.d);
+      if(!perDag[x.d]) perDag[x.d] = { z:0, temps:[] };
+      perDag[x.d].z += x.z;
+      if(x.temp !== null && x.temp !== undefined && !isNaN(x.temp)) perDag[x.d].temps.push(x.temp);
+    }
+  });
+
+  const vr = k - v, gp = k > 0 ? u/k : 0;
+  document.getElementById('v-zak').innerText = vr + ' zakken';
+  document.getElementById('v-kg').innerText = (vr*15) + ' kg';
+  document.getElementById('v-pri').innerText = '€ ' + gp.toFixed(2).replace('.',',');
+  document.getElementById('v-waa').innerText = 'Waarde: € ' + Math.max(0,vr*gp).toFixed(2).replace('.',',');
+  document.getElementById('v-ver').innerText = v + ' zakken';
+  document.getElementById('v-kos').innerText = 'Kosten: € ' + (v*gp).toFixed(2).replace('.',',');
+
+  const isLow = vr <= cfg.minZ;
+  document.getElementById('low-alert').style.display = isLow ? 'block' : 'none';
+  document.getElementById('card-stock').className = isLow ? 'card stat low' : 'card stat';
+
+  if(stookDagen.size > 0 && v > 0) {
+    const gemPerDag = v / stookDagen.size;
+    const dagenOver = Math.max(0, Math.floor(vr / gemPerDag));
+    const eindDatum = new Date();
+    eindDatum.setDate(eindDatum.getDate() + dagenOver);
+    const datumStr = eindDatum.toLocaleDateString('nl-BE', {day:'numeric', month:'short'});
+    document.getElementById('v-duur').innerText = dagenOver + ' dagen';
+    document.getElementById('v-gem').innerText = 'Tot ~' + datumStr + ' (' + gemPerDag.toFixed(1).replace('.',',') + ' z/dag)';
+  } else {
+    document.getElementById('v-duur').innerText = '- dagen';
+    document.getElementById('v-gem').innerText = 'Gem: 0 zak/dag';
+  }
+
+  const mtb = document.getElementById('maand-tb');
+  if(mtb) {
+    const dagen = Object.keys(perDag).sort().reverse();
+    mtb.innerHTML = dagen.length ? '' : '<tr><td colspan="5">Nog geen verbruik geregistreerd</td></tr>';
+    dagen.forEach(d => {
+      const dObj = new Date(d + 'T12:00:00');
+      const naam = dObj.toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric' });
+      const z = perDag[d].z;
+      const kost = (z * gp).toFixed(2).replace('.', ',');
+      const avgT = perDag[d].temps.length
+        ? (perDag[d].temps.reduce((a,b)=>a+b,0) / perDag[d].temps.length).toFixed(1).replace('.', ',') + ' °C'
+        : '-';
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td><b>' + naam + '</b></td><td>' + z + ' zakken</td><td>' + (z*15) + ' kg</td><td>€ ' + kost + '</td><td>' + avgT + '</td>';
+      mtb.appendChild(tr);
+    });
+  }
+
+  const tb = document.getElementById('tb');
+  tb.innerHTML = db.length ? '' : '<tr><td colspan="5">Nog geen gegevens</td></tr>';
+  db.forEach((x,i) => {
+    const tr = document.createElement('tr');
+    const tStr = (x.temp !== null && x.temp !== undefined) ? 'Temp: ' + x.temp + '°C' : '';
+    const det = x.t==='in' ? '€ '+(x.p/x.z).toFixed(2)+'/zak (Totaal: € '+x.p.toFixed(2)+')' : ([tStr, x.n].filter(Boolean).join(' - ') || '-');
+    tr.innerHTML = '<td>'+x.d+'</td><td style="color:'+(x.t==='in'?'green':'red')+'"><b>'+(x.t==='in'?'+ Voorraad':'- Verbruik')+'</b></td><td>'+x.z+'</td><td>'+det+'</td><td><button type="button" class="del" onclick="del('+i+')">X</button></td>';
+    tb.appendChild(tr);
+  });
+
+  drawChart();
+};
+
+function csv() {
+  let s = 'Datum;Type;Zakken;Totaalprijs;Temp_C;Notitie\n';
+  db.forEach(x => s += x.d+';'+x.t+';'+x.z+';'+x.p+';'+(x.temp??'')+';'+x.n+'\n');
+  dl(s, 'pellets.csv', 'text/csv');
+}
+function bak() { dl(JSON.stringify(db), 'pellet-backup.json', 'application/json'); }
+function imp(e) {
+  const r = new FileReader();
+  r.onload = ev => { db = JSON.parse(ev.target.result); save(true); };
+  r.readAsText(e.target.files[0]);
+}
+function dl(c, n, t) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([c], {type:t}));
+  a.download = n; a.click();
+}
+draw();
+syncTemps(false);
+
+
+</script>
+</body>
+</html>
+
